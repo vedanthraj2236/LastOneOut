@@ -69,7 +69,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px
  </div>
  <div class="card ctl">
   <h2>1. Play</h2><div class="row"><button id="demo" class="main">▶ Start demo</button><button id="pause">Pause</button><button id="reset">Reset</button><select id="speed" aria-label="Speed"><option value="0.5">Slow</option><option value="1" selected>Normal speed</option><option value="4">Fast 4×</option></select></div>
-  <h2>2. Room</h2><div class="row"><select id="room" aria-label="Room type"><option value="lab">Computer lab</option><option value="class">Classroom</option></select><button id="person">People in room</button><button id="over">Override (30 min)</button><button id="unsaved">1 PC has unsaved work</button></div>
+  <h2>2. Room</h2><div class="row"><select id="room" aria-label="Room type"><option value="lab">Computer lab</option><option value="class">Classroom</option></select><button id="person">People in room</button><button id="over" title="Click again to cancel">Override (30 min)</button><button id="unsaved">1 PC has unsaved work</button></div>
   <h2>3. View and test</h2><div class="row"><select id="view" aria-label="Camera view"><option value="over">View: whole room</option><option value="pir">View: sensor</option><option value="top">View: top</option></select><button id="inside">Open control box</button><select id="fault" aria-label="Simulate a fault"><option value="none">Fault test: none</option><option value="pir">PIR stops detecting</option><option value="mm">mmWave disconnected</option><option value="both">Both sensors miss people</option><option value="esp">ESP32 loses power</option></select><button id="full">Full screen</button></div>
  </div>
  <div class="card"><h2>Timetable (edit the class hours)</h2>
@@ -309,7 +309,7 @@ let lastT=performance.now();
 setInterval(()=>{const n=performance.now(),dt=Math.min((n-lastT)/1000,.5);lastT=n;if(paused||document.hidden)return;acc+=dt*+$('speed').value;let c=0;while(acc>=1&&c++<4){acc-=1;tick()}},100);
 const touch=()=>{paused=false;S.demo=0;guided=false};
 $('person').onclick=()=>{touch();setPerson(!S.person)};
-$('over').onclick=()=>{touch();if(S.fault==='esp'){log('Override ignored: ESP32 is down, devices stay powered');draw();return}S.hold=30;S.idle=0;S.warn=false;S.light=S.fan=true;if(S.fault!=='esp')S.pcs=true;pulse(['lights','fans','pcs'],0xffc83d);log('Override pressed: everything on');draw()};
+$('over').onclick=()=>{touch();if(S.fault==='esp'){log('Override ignored: ESP32 is down, devices stay powered');draw();return}if(S.hold>0){S.hold=0;S.idle=0;S.warn=false;log('Override cancelled: normal timer resumes');draw();return}S.hold=30;S.idle=0;S.warn=false;S.light=S.fan=true;if(S.fault!=='esp')S.pcs=true;pulse(['lights','fans','pcs'],0xffc83d);log('Override pressed: everything on');draw()};
 $('unsaved').onclick=()=>{S.unsaved=!S.unsaved;draw()};
 $('pause').onclick=()=>{paused=!paused;draw()};
 $('sound').onclick=()=>{sound=!sound;audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume();tone(800,.15);draw()};
