@@ -57,7 +57,8 @@ table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px
 #sound .wave{display:none}#sound[aria-checked="true"] .wave{display:inline}#sound[aria-checked="true"] .mute{display:none}
 #sound i{width:34px;height:20px;border-radius:10px;background:#3a5168;position:relative;transition:background .2s}#sound i::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .2s}
 #sound[aria-checked="true"]{border-color:var(--ok);color:var(--ok)}#sound[aria-checked="true"] i{background:var(--ok)}#sound[aria-checked="true"] i::after{left:17px}
-@media(max-width:520px){#soundText{display:none}#state{max-width:calc(100% - 105px)}}
+@media(max-width:520px){#soundText{display:none}#state{max-width:calc(100% - 105px)}#stage{height:360px;min-height:0}.tag{font-size:10px}}
+#state,#sound{z-index:3}
 </style>
 <h1><span>LastOneOut</span> 3D smart room</h1>
 <div id="app">
@@ -86,7 +87,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px
  <div class="card"><h2>Controller log</h2><div id="log"></div></div>
 </aside>
 </div>
-<small>Drag to rotate, scroll or pinch to zoom, click the control box to look inside. 1 second = 1 minute at normal speed. Assumed: fan 70 W, light 20 W, PC 120 W, ₹6.80 per unit; campus figures assume 1 idle hour a day and 24 days a month. Projector energy is not counted. The room layout is illustrative. This is a software model of the planned logic, not a test on real hardware.</small>
+<small>Drag to rotate, scroll or pinch to zoom, click the control box to look inside. 1 second = 1 minute at normal speed. Assumed: fan 70 W, light 20 W, PC 120 W, ₹6.80 per unit; campus figures assume 1 idle hour a day and 24 days a month. The room layout is illustrative. This is a software model of the planned logic, not a test on real hardware.</small>
 <dialog id="dlg" aria-label="Inside the control box">
 <div class="tabs"><button data-tab="wire" aria-pressed="true">Wiring</button><button data-tab="soft">Software</button><button data-tab="safe">Faults and safety</button><button class="x" id="close">Close ✕</button></div>
 <div id="tab-wire"><div class="scroll"><svg id="wiring" viewBox="0 0 800 500" role="img" aria-label="ESP32 wiring diagram"></svg></div>
@@ -102,7 +103,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px
   else if PIR or mmWave or PC activity or override:
       emptyTimer = 0
   else if emptyTimer >= limit + 1 min:
-      relays OFF, send IR "projector off", send PC shutdown
+      relays OFF, send PC shutdown
   else if emptyTimer >= limit:
       buzzer warning
   feed watchdog                    // restarts a frozen ESP32</pre>
@@ -143,17 +144,15 @@ const pirSees=()=>S.person&&S.fault!=='pir'&&S.fault!=='both';
 const mmSees=()=>S.person&&S.fault!=='mm'&&S.fault!=='both';
 const pcSees=()=>S.person&&S.r==='lab'&&S.pcs;
 const detected=()=>pirSees()||mmSees()||pcSees();
-const safeHold=()=>S.fault==='mm'||S.fault==='esp';
-function failSafe(){S.light=S.fan=true;if(S.fault==='esp')S.proj=true;S.idle=0;S.warn=false}
+function failSafe(){S.light=S.fan=true;S.idle=0;S.warn=false}
 function tick(){
- S.t++;syncClass(true);S.wh+=(watts(true)-watts(false))/60*(S.person||safeHold()?0:1);
+ const held=S.hold>0;S.t++;syncClass(true);S.wh+=(watts(true)-watts(false))/60*(S.person?0:1);
  if(S.hold&&--S.hold===0)log('Override ended');
  if(S.fault==='pir'&&S.person&&++S.dis===5)log('ALERT: mmWave sees people, PIR does not. Check PIR');
- if(safeHold())failSafe();else if(detected()||S.hold){S.idle=0;S.warn=false;if(detected()&&!S.light){S.light=S.fan=true;log('Presence seen -> lights, fans on')}}else{
+ if(S.fault==='esp')failSafe();else if(detected()||held||S.fault==='mm'){S.idle=0;S.warn=false;if(detected()&&!S.light){S.light=S.fan=true;log('Presence seen -> lights, fans on')}}else{
   S.idle++;
   if(S.idle===limit()){S.warn=true;tone(1000,.5);log(`Empty ${limit()} min -> BUZZER warning`);view('box')}
-  if(S.warn&&S.idle<=limit())tone(1000,.3);
-  if(S.idle===limit()+1){S.warn=false;S.light=S.fan=S.proj=S.pcs=false;tone(180,.08,.2);pulse(['lights','fans','proj','pcs'],0xff8a4c);log('RELAY off: lights, fans');log('IR sent: projector off');if(S.r==='lab')log(S.unsaved?'LAN: 29 PCs shut down, 1 kept (unsaved)':'LAN: 30 PCs shut down');view('over')}
+   if(S.idle===limit()+1){S.warn=false;S.light=S.fan=S.pcs=false;tone(180,.08,.2);pulse(['lights','fans','pcs'],0xff8a4c);log('RELAY off: lights, fans');if(S.r==='lab')log(S.unsaved?'LAN: 29 PCs shut down, 1 kept (unsaved)':'LAN: 30 PCs shut down');view('over')}
   if(S.idle===5)view('pir');if(S.idle===7)view('over');
  }
  S.hist.push(watts(false));if(S.hist.length>61)S.hist.shift();
@@ -172,7 +171,7 @@ function draw(){
   else if(off){st='✔ Empty: power saved';col='var(--ok)'}
  else st=`${S.cls?'Class time: empty':'Empty'} ${S.idle} of ${limit()} min`;
  $('state').textContent=st;$('state').style.color=col;paint();
- const L=limit();$('knob').style.left=`calc(${Math.min(S.idle/(2*L),1)*100}% - 3px)`;$('lw').textContent=L+': warn';$('lo').textContent=(L+1)+': off';$('lm').textContent=2*L+' min';
+ const L=limit();$('knob').style.left=`calc(${Math.min(S.idle/(2*L),1)*100}% - 3px)`;const po=(L+1)/(2*L)*100;$('bar').style.background=`linear-gradient(90deg,#24577f 0 50%,var(--warn) 50% ${po}%,#1d6b52 ${po}%)`;$('lo').style.left=po+'%';$('lw').textContent=L+': warn';$('lo').textContent=(L+1)+': off';$('lm').textContent=2*L+' min';
  [['f1',detected()],['f2',!detected()&&S.light&&S.idle>0&&!S.warn],['f3',S.warn],['f4',!S.light&&!S.hold]].forEach(([i,v])=>$(i).className=v?'on':'');
  [['person',S.person],['over',S.hold>0],['unsaved',S.unsaved]].forEach(([i,v])=>$(i).setAttribute('aria-pressed',v));
  $('pause').textContent=paused?'Resume':'Pause';$('soundText').textContent=sound?'Sound on':'Sound off';$('sound').setAttribute('aria-checked',sound);
@@ -182,17 +181,17 @@ function draw(){
  g.fillStyle='#93b4cd';g.font='20px sans-serif';g.fillText(max+' W max',4,140)}
 function setPerson(v){S.person=v;S.dis=0;
  if(!v)log('Room emptied, timer runs once sensors are quiet');
- else if(S.fault!=='esp'){if(detected()||safeHold()){S.light=S.fan=true;S.idle=0;S.warn=false;pulse(['pir','mm','lights','fans'],0x4fd69c);log('Presence detected -> lights, fans on')}else log('Entry NOT detected: use Override')}
+ else if(S.fault!=='esp'){if(detected()){S.light=S.fan=true;S.idle=0;S.warn=false;pulse(['pir','mm','lights','fans'],0x4fd69c);log('Presence detected -> lights, fans on')}else log('Entry NOT detected: use Override')}
  walk(v);draw()}
 const mins=id=>{const [h,m]=$(id).value.split(':').map(Number);return h*60+m};
 const nowMin=()=>S.start+S.t, clockText=m=>String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
-const inClass=()=>[['a1','b1'],['a2','b2']].some(([a,b])=>nowMin()>=mins(a)&&nowMin()<mins(b));
+const inClass=()=>{const n=nowMin()%1440;return [['a1','b1'],['a2','b2']].some(([a,b])=>n>=mins(a)&&n<mins(b))};
 const limit=()=>S.cls?30:10;
 function syncClass(ticking){const c=inClass();if(c!==S.cls){S.cls=c;S.warn=false;S.idle=S.light?(ticking?-1:0):limit()+1;log(c?'Timetable: class time, empty limit 30 min':'Timetable: outside class, empty limit 10 min')}}
 function timetable(){if(document.activeElement!==$('clock'))$('clock').value=clockText(nowMin());const pos=m=>Math.min(100,Math.max(0,(m-480)/6));
- $('day').innerHTML=[['a1','b1'],['a2','b2']].map(([a,b])=>`<i style="left:${pos(mins(a))}%;width:${Math.max(0,pos(mins(b))-pos(mins(a)))}%"></i>`).join('')+`<b style="left:${pos(nowMin())}%"></b>`;
+ $('day').innerHTML=[['a1','b1'],['a2','b2']].map(([a,b])=>`<i style="left:${pos(mins(a))}%;width:${Math.max(0,pos(mins(b))-pos(mins(a)))}%"></i>`).join('')+`<b style="left:${pos(nowMin()%1440)}%"></b>`;
  $('ttNow').textContent=`Now ${clockText(nowMin())}: `+(S.cls?'class time: warns after 30 empty minutes':'no class: warns after 10 empty minutes')}
-function reset(){const r=$('room').value;S={r,person:true,cls:false,hold:0,unsaved:r==='lab',light:true,fan:true,proj:true,pcs:true,idle:0,t:0,wh:0,demo:0,start:mins('clock'),warn:false,fault:'none',dis:0,hist:[]};$('fault').value='none';S.hist=[watts(false)];paused=false;guided=false;$('log').innerHTML='';$('unsaved').hidden=r!=='lab';build();log('ESP32 online. Room in use.');syncClass();draw()}
+function reset(){const r=$('room').value;S={r,person:true,cls:false,hold:0,unsaved:r==='lab',light:true,fan:true,pcs:true,idle:0,t:0,wh:0,demo:0,start:mins('clock'),warn:false,fault:'none',dis:0,hist:[]};$('fault').value='none';S.hist=[watts(false)];paused=false;guided=false;$('log').innerHTML='';$('unsaved').hidden=r!=='lab';build();log('ESP32 online. Room in use.');syncClass();draw()}
 
 /* ---------- 3D scene ---------- */
 let mmLed,hit;
@@ -229,9 +228,6 @@ function build(){
  box(5.4,2.6,.08,mat(0x1d2b3a),0,2.55,-5.97);
  screenMat=new THREE.MeshBasicMaterial({map:tex(512,240,(g,w,h)=>{g.fillStyle='#eaf6fc';g.fillRect(0,0,w,h);g.fillStyle='#063b70';g.font='800 56px sans-serif';g.textAlign='center';g.fillText('LastOneOut',256,105);g.font='26px sans-serif';g.fillStyle='#0878be';g.fillText(lab?'Computer Lab':'Classroom',256,160);g.fillText('MIT Mysore',256,198)})});
  const scr=new THREE.Mesh(new THREE.PlaneGeometry(5.2,2.4),screenMat);scr.position.set(0,2.55,-5.92);room.add(scr);
- box(.8,.28,.6,mat(0xeef2f5),0,3.75,-1.6);box(.06,.6,.06,mat(0x555f6b),0,4.15,-1.6);
- const bg=new THREE.BufferGeometry().setFromPoints([[0,3.72,-1.92],[-2.6,3.75,-5.9],[2.6,3.75,-5.9],[0,3.72,-1.92],[2.6,3.75,-5.9],[2.6,1.35,-5.9],[0,3.72,-1.92],[2.6,1.35,-5.9],[-2.6,1.35,-5.9],[0,3.72,-1.92],[-2.6,1.35,-5.9],[-2.6,3.75,-5.9]].map(p=>V(...p)));
- beam=new THREE.Mesh(bg,new THREE.MeshBasicMaterial({color:0x9fd4ff,transparent:true,opacity:.09,side:THREE.DoubleSide,depthWrite:false,blending:THREE.AdditiveBlending}));room.add(beam);
  /* desks, PCs */
  const wood=mat(0xb98a58),metal=mat(0x3b4754,{metalness:.5,roughness:.4}),seat=mat(0x25577f);
  const code=tex(128,80,(g)=>{g.fillStyle='#0b4f86';g.fillRect(0,0,128,80);['#7fe0b0','#fff','#ffc83d','#9fd0f2'].forEach((col,i)=>{g.fillStyle=col;for(let j=0;j<3;j++)g.fillRect(10+j*6,10+i*17+j*5,45+((i*23+j*31)%60),3)})});
@@ -257,7 +253,7 @@ function build(){
  /* control box, button, buzzer */
  hit=box(.7,1.4,1.7,new THREE.MeshBasicMaterial({visible:false}),-7.75,1.9,2.4,room,false);
  box(.18,1,1.25,mat(0x1b2f45),-7.9,1.9,2.4);box(.06,.5,.4,mat(0x0e6b3a),-7.78,1.95,2.15);box(.07,.16,.22,mat(0x888f96,{metalness:.8}),-7.76,2.05,2.15);
- for(let i=0;i<4;i++){box(.1,.16,.16,mat(0x1668c7),-7.77,1.6,2.0+i*.24);const l=new THREE.Mesh(new THREE.SphereGeometry(.05,10,8),new THREE.MeshBasicMaterial({color:0xff5544}));l.position.set(-7.7,1.74,2.0+i*.24);room.add(l);leds.push(l)}
+ for(let i=0;i<3;i++){box(.1,.16,.16,mat(0x1668c7),-7.77,1.6,2.16+i*.24);const l=new THREE.Mesh(new THREE.SphereGeometry(.05,10,8),new THREE.MeshBasicMaterial({color:0xff5544}));l.position.set(-7.7,1.74,2.16+i*.24);room.add(l);leds.push(l)}
  box(.12,.35,.35,mat(0xe8eef2),-7.9,1.5,4);box(.1,.16,.16,mat(0x2f9be0,{emissive:0x0a3a66}),-7.81,1.5,4);
  buzzLed=new THREE.Mesh(new THREE.CylinderGeometry(.17,.17,.14,20),mat(0x15191e,{emissive:0x000000}));buzzLed.rotation.z=Math.PI/2;buzzLed.position.set(-7.88,2.1,4);room.add(buzzLed);
  for(let i=0;i<3;i++){const r=new THREE.Mesh(new THREE.TorusGeometry(.3,.025,8,40),new THREE.MeshBasicMaterial({color:0xff8a4c,transparent:true}));r.rotation.y=Math.PI/2;r.position.set(-7.75,2.1,4);r.visible=false;room.add(r);rings.push(r)}
@@ -266,13 +262,12 @@ function build(){
  wire('pir',[[-7.75,3.8,-5.75],[X,4.25,-5.8],[X,4.25,2.4],B]);
  lp.forEach(([x,z])=>wire('lights',[B,[X,4.35,2.4],[X,4.35,z],[x,4.35,z],[x,4.08,z]]));
  fp.forEach(([x,z])=>wire('fans',[B,[X,4.28,2.4],[X,4.28,z],[x,4.28,z],[x,3.85,z]]));
- wire('proj',[B,[X,4.3,2.4],[X,4.3,-1.6],[0,4.3,-1.6],[0,3.9,-1.6]]);
  if(lab){[-2.9,.5,3.9].forEach(z=>wire('pcs',[B,[X,.05,2.4],[X,.05,z],[5.9,.05,z]]));box(.5,.12,.35,mat(0x222c36),-7.4,.06,-5.4)}
  wire('mm',[[7.5,3.9,-5.85],[7.5,4.4,-5.9],[X,4.4,-5.9],[X,4.4,2.4],B]);
  /* people */
  const spots=lab?[[-3.5,-.55],[1.3,1.15],[3.5,2.85],[-1.3,4.55],[5.7,-.55]]:[[-4.2,-1.6],[1.4,.4],[4.2,2.4],[-1.4,4.4],[4.2,-1.6]];
  spots.forEach((s,i)=>{const p=person([0xd9534f,0x2f9be0,0xf0ad4e,0x6f5bd0,0x2fa37a][i]);const seatPos=V(s[0],0,s[1]);const aisle=V(s[0],0,5.4),door=V(-7.2,0,5.2);p.userData.path=[seatPos,aisle,door];p.userData.k=0;p.userData.target=0;p.userData.delay=i*.12;p.userData.wait=0;p.position.copy(seatPos);p.rotation.y=Math.PI;room.add(p);people.push(p)});
- tag('PIR sensor',V(-7.7,4.25,-5.7),'pir');tag('mmWave sensor',V(7.5,4.25,-5.8),'mm');tag('ESP32 box: click',V(-7.8,2.55,2.4),'box');tag('Override + buzzer',V(-7.8,1.2,4),'btn');tag('Projector',V(0,4.1,-1.6),'proj');tag('Fan',V(fp[1][0],3.35,fp[1][1]),'fan');tag('Light',V(lp[1][0],3.95,lp[1][1]),'light')}
+ tag('PIR sensor',V(-7.7,4.25,-5.7),'pir');tag('mmWave sensor',V(7.5,4.25,-5.8),'mm');tag('ESP32 box: click',V(-7.8,2.55,2.4),'box');tag('Override + buzzer',V(-7.8,1.2,4),'btn');tag('Fan',V(fp[1][0],3.35,fp[1][1]),'fan');tag('Light',V(lp[1][0],3.95,lp[1][1]),'light')}
 function walk(inside){people.forEach(p=>{p.userData.target=inside?0:1;p.userData.wait=p.userData.delay;p.visible=true})}
 
 /* ---------- camera ---------- */
@@ -292,12 +287,11 @@ function frame(now){
  requestAnimationFrame(frame);const dt=Math.min((now-last)/1000,.05);last=now;const sp=paused?0:+$('speed').value;clock+=dt;
  if(spin)goal.az+=dt*.12;
  const k=1-Math.exp(-dt*4);cur.t.lerp(V(goal.x,goal.y,goal.z),k);cur.az+=(goal.az-cur.az)*k;cur.po+=(goal.po-cur.po)*k;cur.d+=(goal.d-cur.d)*k;
- const d=cur.d*Math.max(1,1.35/cam.aspect);cam.position.set(cur.t.x+d*Math.sin(cur.po)*Math.sin(cur.az),cur.t.y+d*Math.cos(cur.po),cur.t.z+d*Math.sin(cur.po)*Math.cos(cur.az));cam.lookAt(cur.t);
+ const d=cur.d*Math.max(1,1.12/cam.aspect);cam.position.set(cur.t.x+d*Math.sin(cur.po)*Math.sin(cur.az),cur.t.y+d*Math.cos(cur.po),cur.t.z+d*Math.sin(cur.po)*Math.cos(cur.az));cam.lookAt(cur.t);
  fanSpeed+=((S.fan?14:0)-fanSpeed)*(1-Math.exp(-dt*1.2));fans.forEach(f=>f.rotation.y+=fanSpeed*dt*Math.min(sp,1.5));
  glow+=((S.light?1:0)-glow)*(1-Math.exp(-dt*5));tubes.forEach(m=>m.emissiveIntensity=glow);pls.forEach(p=>p.intensity=.55*glow);hemi.intensity=.22+.33*glow;
- beam.visible=S.proj;screenMat.color.setScalar(S.proj?1:.07);
  pcs.forEach((m,i)=>{const on=S.pcs||(S.unsaved&&i===0);m.color.setHex(on?(S.unsaved&&i===0&&!S.pcs?0xffb36b:0xffffff):0x0b0f14)});
- [S.light,S.fan,S.proj,S.pcs].forEach((on,i)=>leds[i].material.color.setHex(S.fault==='esp'?0x333333:on?0x4fd69c:0xff5544));
+ [S.light,S.fan,S.pcs].forEach((on,i)=>leds[i].material.color.setHex(S.fault==='esp'?0x333333:on?0x4fd69c:0xff5544));
  const blink=Math.sin(clock*14)>0;buzzLed.material.emissive.setHex(S.warn&&blink?0xff5a1f:0);
  rings.forEach((r,i)=>{r.visible=S.warn;const q=(clock*1.2+i/3)%1;r.scale.setScalar(.5+q*3);r.material.opacity=1-q});
  const pf=S.fault==='pir'||S.fault==='both',mf=S.fault==='mm'||S.fault==='both';pirLed.material.color.setHex(pf?0xff3322:pirSees()?(blink?0x6dffb0:0x2fa37a):0x4a2a2a);mmLed.material.color.setHex(mf?0xff3322:mmSees()?0x6dffb0:0x4a2a2a);coneMesh.material.color.setHex(pf?0xff5544:pirSees()?0x4fd69c:0x5d8fbf);coneMesh.material.opacity=pirSees()?.07+.03*Math.sin(clock*4):.05;
@@ -307,32 +301,33 @@ function frame(now){
  if(detected()&&S.fault!=='esp'&&!paused&&Math.floor(clock/2)!==Math.floor((clock-dt)/2))pulse([pirSees()&&'pir',mmSees()&&'mm'].filter(Boolean),0x4fd69c);
  for(let i=pulses.length-1;i>=0;i--){const q=pulses[i];q.k+=dt*.9;if(q.k>=1){room.remove(q.s);q.s.geometry.dispose();q.s.material.dispose();pulses.splice(i,1)}else if(q.k>=0){q.s.visible=true;q.s.position.copy(q.path.getPointAt(q.k))}}
  R.render(scene,cam);
- const w=stage.clientWidth,h=stage.clientHeight,on={mm:mmSees(),pir:pirSees(),box:true,btn:S.warn||S.hold>0,proj:S.proj,fan:S.fan,light:S.light};
+ const w=stage.clientWidth,h=stage.clientHeight,on={mm:mmSees(),pir:pirSees(),box:true,btn:S.warn||S.hold>0,fan:S.fan,light:S.light};
  tags.forEach(t=>{const v=t.pos.clone().project(cam);const show=showLabels&&v.z<1&&Math.abs(v.x)<.95&&Math.abs(v.y)<.9;t.d.hidden=!show;if(show){t.d.style.left=(v.x+1)/2*w+'px';t.d.style.top=(1-v.y)/2*h+'px';t.d.classList.toggle('live',!!on[t.key])}})}
 
 /* ---------- controls ---------- */
-setInterval(()=>{if(paused||document.hidden)return;acc+=.1*+$('speed').value;if(acc>=.999){acc=0;tick()}},100);
+let lastT=performance.now();
+setInterval(()=>{const n=performance.now(),dt=Math.min((n-lastT)/1000,.5);lastT=n;if(paused||document.hidden)return;acc+=dt*+$('speed').value;let c=0;while(acc>=1&&c++<4){acc-=1;tick()}},100);
 const touch=()=>{paused=false;S.demo=0;guided=false};
 $('person').onclick=()=>{touch();setPerson(!S.person)};
-$('over').onclick=()=>{touch();S.hold=30;S.idle=0;S.warn=false;S.light=S.fan=S.proj=true;if(S.fault!=='esp')S.pcs=true;pulse(['lights','fans','proj','pcs'],0xffc83d);log('Override pressed: everything on');draw()};
+$('over').onclick=()=>{touch();if(S.fault==='esp'){log('Override ignored: ESP32 is down, devices stay powered');draw();return}S.hold=30;S.idle=0;S.warn=false;S.light=S.fan=true;if(S.fault!=='esp')S.pcs=true;pulse(['lights','fans','pcs'],0xffc83d);log('Override pressed: everything on');draw()};
 $('unsaved').onclick=()=>{S.unsaved=!S.unsaved;draw()};
 $('pause').onclick=()=>{paused=!paused;draw()};
 $('sound').onclick=()=>{sound=!sound;audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume();tone(800,.15);draw()};
 $('demo').onclick=()=>{reset();acc=0;guided=true;$('clock').value='13:00';reset();$('view').value='over';guided=true;S.demo=60;go('over');setPerson(false)};
 $('room').onchange=reset;
 $('fault').onchange=e=>{touch();S.fault=e.target.value;S.dis=0;
- if(safeHold())failSafe();else if(detected()){S.light=S.fan=true;S.idle=0;S.warn=false}
+ if(S.fault==='esp')failSafe();else if(S.fault==='mm'||detected()){S.idle=0;S.warn=false;if(detected())S.light=S.fan=true}
  log({none:'All sensors healthy',pir:'TEST: PIR no longer detects',mm:'FAULT: no mmWave data -> auto-off paused, alert sent',both:'TEST: both sensors miss people',esp:'TEST: ESP32 down -> NC relays stay closed'}[S.fault]);draw()};
 /* ---------- inside the control box ---------- */
 const NODES=[['pir',20,30,'PIR sensor','HC-SR501','GPIO27'],['mm',20,105,'mmWave sensor','LD2410, UART','GPIO25 / 26'],['btn',20,180,'Override button','near the door','GPIO33'],['sw',20,255,'Timetable','stored on ESP32','clock via Wi-Fi'],['psu',20,330,'5 V supply','powers all modules','VIN, GND'],
-['lights',600,30,'Relay 1: lights','NC contact','GPIO16'],['fans',600,105,'Relay 2: fans','NC contact','GPIO17'],['proj',600,180,'IR LED + transistor','projector off','GPIO18'],['buz',600,255,'Buzzer','warning','GPIO23'],['led',600,330,'Status LED','healthy / fault','GPIO2'],
+['lights',600,30,'Relay 1: lights','NC contact','GPIO16'],['fans',600,105,'Relay 2: fans','NC contact','GPIO17'],['buz',600,180,'Buzzer','warning','GPIO23'],['led',600,255,'Status LED','healthy / fault','GPIO2'],
 ['wifi',310,370,'MQTT broker (TLS)','over campus Wi-Fi','Wi-Fi'],['pcs',170,440,'Lab PC agent','activity, shutdown','network'],['dash',450,440,'Dashboard','status, alerts, savings','login']];
 $('wiring').innerHTML=NODES.map(([id,x,y,t,sub,pin])=>{const left=x===20,right=x===600,cy=y+27;
  const k=(y-30)/75,ey=125+k*40,off=[0,1,2,1,0][k]||0,d=left?`M200 ${cy}H${230+off*24}V${ey}H300`:right?`M600 ${cy}H${570-off*24}V${ey}H500`:id==='wifi'?'M400 310V370':id==='pcs'?'M340 424L270 440':'M460 424L520 440';
  return `<path id="p-${id}" d="${d}"/><rect x="${x}" y="${y}" width="180" height="54" rx="8"/><text x="${x+10}" y="${y+20}">${t}</text><text class="sub" x="${x+10}" y="${y+35}">${sub}</text><text class="sub" x="${x+10}" y="${y+48}">${pin}</text>`}).join('')
  +'<rect class="chip" x="300" y="100" width="200" height="210" rx="12"/><text x="400" y="190" text-anchor="middle" style="font-size:22px">ESP32</text><text x="400" y="215" text-anchor="middle">DevKit controller</text><text id="chipState" class="sub" x="400" y="245" text-anchor="middle"></text>';
 function paint(){if(!$('dlg').open)return;const f=S.fault,up=f!=='esp';
- const on={pir:pirSees(),mm:mmSees(),btn:S.hold>0,sw:S.cls,psu:up,lights:up&&!S.light,fans:up&&!S.fan,proj:up&&!S.proj,buz:S.warn,led:up,wifi:up,pcs:up&&S.r==='lab',dash:up};
+ const on={pir:pirSees(),mm:mmSees(),btn:S.hold>0,sw:S.cls,psu:up,lights:up&&!S.light,fans:up&&!S.fan,buz:S.warn,led:up,wifi:up,pcs:up&&S.r==='lab',dash:up};
  const bad={pir:f==='pir'||f==='both',mm:f==='mm'||f==='both',psu:!up,wifi:!up};
  NODES.forEach(([id])=>{const c=bad[id]?'bad':on[id]?'on':'';const p=$('p-'+id);if(p.getAttribute('class')!==c)p.setAttribute('class',c)});
  $('chipState').textContent=!up?'OFFLINE':f==='mm'?'FAIL-SAFE':S.warn?'WARNING':S.light?'devices on':'devices off'}
@@ -347,7 +342,7 @@ stage.addEventListener('pointermove',e=>{if(e.target.tagName==='CANVAS')e.target
 const flip=(id,fn)=>$(id).onclick=e=>{const v=e.target.getAttribute('aria-pressed')!=='true';e.target.setAttribute('aria-pressed',v);fn(v)};
 $('view').onchange=e=>{guided=false;go(e.target.value)};
 $('reset').onclick=reset;$('clock').onchange=()=>{if(!$('clock').value)return;S.demo=0;guided=false;S.start=mins('clock')-S.t;log('Clock set to '+clockText(nowMin()));syncClass();draw()};
-['a1','b1','a2','b2'].forEach(id=>$(id).onchange=()=>{syncClass();draw()});
+['a1','b1','a2','b2'].forEach(id=>$(id).onchange=()=>{if(!$(id).value)$(id).value=$(id).defaultValue;syncClass();draw()});
 $('full').onclick=()=>{const d=document.documentElement;document.fullscreenElement?document.exitFullscreen():d.requestFullscreen&&d.requestFullscreen().catch(()=>{})};
 try{init();cur.t=V(0,.4,.6);reset();requestAnimationFrame(frame)}
 catch(e){glOK=false;console.error(e);$('state').textContent='3D could not start. Open this page in an up-to-date Chrome or Edge with an internet connection.'}
